@@ -845,7 +845,27 @@ if ! validate_ipqa_report "$TEST_ENV_DIR/empty.json" v4; then pass "空 JSON 不
 if validate_ipqa_report "$TEST_ENV_DIR/valid4.json" v4 && validate_ipqa_report "$TEST_ENV_DIR/valid6.json" v6; then pass "有效双栈报告通过基本校验"; else fail "报告校验" "有效报告被拒绝"; fi
 if validate_ipqa_report "$TEST_ENV_DIR/private4.json" v4 && validate_ipqa_report "$TEST_ENV_DIR/private6-compressed.json" v6 && validate_ipqa_report "$TEST_ENV_DIR/private6.json" v6; then pass "IPQuality -p 隐私地址格式可正常归档"; else fail "隐私地址校验" "生产环境脱敏 IP 被错误拒绝"; fi
 if ! validate_ipqa_report "$TEST_ENV_DIR/valid6.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/valid4.json" v6 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid4.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid-private4.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid-private6.json" v6; then pass "拒绝协议错误及非法完整/脱敏 IP"; else fail "IP 校验" "接受错误地址"; fi
-if media_is_blocked '未解锁' && media_is_blocked 'Not Unlocked' && ! media_is_blocked 'DNS解锁'; then pass "否定解锁状态优先于成功关键词"; else fail "解锁校验" "否定状态被误判"; fi
+if media_is_blocked '未解锁' && media_is_blocked 'Not Unlocked' && ! media_is_blocked 'DNS解锁' && ! media_is_blocked '受约束' && ! media_is_blocked 'Limited'; then pass "否定解锁状态优先于成功关键词"; else fail "解锁校验" "否定状态被误判"; fi
+if (
+    eval "$(sed -n '/^clean_region_str()/,/^}/p' "$REPO_ROOT/ipqa.sh")"
+    eval "$(sed -n '/^add_alert()/,/^}/p' "$REPO_ROOT/ipqa.sh")"
+    eval "$(sed -n '/^compare_and_alert()/,/^}/p' "$REPO_ROOT/ipqa.sh")"
+    log_msg() { :; }
+    ALERT_LOG="$TEST_ENV_DIR/reddit_limited_alerts.log"
+    : > "$ALERT_LOG"
+    REDDIT_DIR="$TEST_ENV_DIR/reddit_limited"
+    mkdir -p "$REDDIT_DIR"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Reddit":{"Status":"解锁","Region":"US","Type":"原生"}}}' > "$REDDIT_DIR/2026-12-10_040000.json"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Reddit":{"Status":"受约束","Region":"US","Type":"原生"}}}' > "$REDDIT_DIR/2026-12-11_040000.json"
+    compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-11_040000.json" "IPv4"
+    grep -q '|CRITICAL|Reddit 解锁状态发生降级: \[解锁\] 变为 \[受约束\]|IPv4' "$ALERT_LOG"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Reddit":{"Status":"Yes","Region":"US","Type":"Native"}}}' > "$REDDIT_DIR/2026-12-11_050000.json"
+    compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-11_050000.json" "IPv4"
+    grep -q '|INFO|Reddit 解锁状态改善: \[受约束\] 提升为 \[Yes\]|IPv4' "$ALERT_LOG"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Reddit":{"Status":"Limited","Region":"US","Type":"Native"}}}' > "$REDDIT_DIR/2026-12-11_060000.json"
+    compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-11_060000.json" "IPv4"
+    grep -q '|CRITICAL|Reddit 解锁状态发生降级: \[Yes\] 变为 \[Limited\]|IPv4' "$ALERT_LOG"
+); then pass "Reddit 受约束/Limited 降级与恢复告警判定正确"; else fail "Reddit 受约束告警" "未能按受限状态触发降级告警"; fi
 V4_DIR="$TEST_ENV_DIR/latest/v4"
 V6_DIR="$TEST_ENV_DIR/latest/v6"
 mkdir -p "$V4_DIR" "$V6_DIR"

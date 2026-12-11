@@ -1238,9 +1238,9 @@ compare_and_alert() {
             [[ "$svc" == "AmazonPrimeVideo" ]] && svc_disp="AmazonPV"
             [[ "$svc" == "DisneyPlus" ]] && svc_disp="Disney+"
             if media_is_blocked "$new_status" ||
-               [[ "$new_status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) || ( "$old_status" =~ (解锁|Yes|Native) && "$new_status" =~ (仅自制|NF\.Only|仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending) ) ]]; then
+               [[ "$new_status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) || ( "$old_status" =~ (解锁|Yes|Native) && "$new_status" =~ (仅自制|NF\.Only|仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ) ]]; then
                 add_alert "CRITICAL" "$svc_disp 解锁状态发生降级: [$old_status] 变为 [$new_status]" "$ip_ver"
-            elif [[ "$old_status" =~ (仅自制|NF\.Only) && "$new_status" =~ (仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending) ]]; then
+            elif [[ "$old_status" =~ (仅自制|NF\.Only) && "$new_status" =~ (仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ]]; then
                 add_alert "WARNING" "$svc_disp 解锁状态发生降级: [$old_status] 变为 [$new_status]" "$ip_ver"
             elif [[ "$new_status" =~ (解锁|Yes|Native) ]]; then
                 add_alert "INFO" "$svc_disp 解锁状态改善: [$old_status] 提升为 [$new_status]" "$ip_ver"
@@ -2365,7 +2365,7 @@ render_media_unlock_table() {
                 else
                     printf "  %b   " "$SYM_DOT_GREEN"
                 fi
-            elif [[ "$status" =~ (仅自制|Originals|NF\.Only|仅网页|仅APP|WebOnly|APPOnly|机房|IDC|待支持|Pending) ]]; then
+            elif [[ "$status" =~ (仅自制|Originals|NF\.Only|仅网页|仅APP|WebOnly|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ]]; then
                 printf "  %b   " "$SYM_DOT_YELLOW"
             elif [[ "$status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) ]]; then
                 printf "  %b   " "$SYM_DOT_RED"
@@ -2428,7 +2428,7 @@ show_media_unlock() {
         render_media_unlock_table "$V6_DIR" "IPv6"
     fi
 
-    echo -e "图例说明: ${SYM_DOT_GREEN} 原生解锁  ${SYM_DOT_YELLOW} DNS解锁 / 仅自制剧  ${SYM_DOT_RED} 失败/屏蔽  ${SYM_DOT_GRAY} 未检测\n"
+    echo -e "图例说明: ${SYM_DOT_GREEN} 原生解锁  ${SYM_DOT_YELLOW} DNS解锁 / 仅自制剧 / 受约束  ${SYM_DOT_RED} 失败/屏蔽  ${SYM_DOT_GRAY} 未检测\n"
     read -r -p "按回车键返回主菜单..."
 }
 
@@ -2890,6 +2890,13 @@ render_single_archive_card() {
             [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
         elif [[ "$st" =~ (待支持|Pending) ]]; then
             st_badge="${C_YELLOW}⏳ 待支持${C_RESET}"
+            [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
+        elif [[ "$st" =~ (受约束|Limited) ]]; then
+            if [[ "$m_type" =~ (DNS|ViaDNS|代理解锁) ]]; then
+                st_badge="${C_YELLOW}⚠️ 受约束 (DNS)${C_RESET}"
+            else
+                st_badge="${C_YELLOW}⚠️ 受约束${C_RESET}"
+            fi
             [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
         elif [[ "$st" =~ (失败|屏蔽|No|Blocked|Block|Failed) ]]; then
             st_badge="${C_RED}✗ 屏蔽/失败${C_RESET}"

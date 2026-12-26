@@ -845,7 +845,7 @@ if ! validate_ipqa_report "$TEST_ENV_DIR/empty.json" v4; then pass "空 JSON 不
 if validate_ipqa_report "$TEST_ENV_DIR/valid4.json" v4 && validate_ipqa_report "$TEST_ENV_DIR/valid6.json" v6; then pass "有效双栈报告通过基本校验"; else fail "报告校验" "有效报告被拒绝"; fi
 if validate_ipqa_report "$TEST_ENV_DIR/private4.json" v4 && validate_ipqa_report "$TEST_ENV_DIR/private6-compressed.json" v6 && validate_ipqa_report "$TEST_ENV_DIR/private6.json" v6; then pass "IPQuality -p 隐私地址格式可正常归档"; else fail "隐私地址校验" "生产环境脱敏 IP 被错误拒绝"; fi
 if ! validate_ipqa_report "$TEST_ENV_DIR/valid6.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/valid4.json" v6 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid4.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid-private4.json" v4 && ! validate_ipqa_report "$TEST_ENV_DIR/invalid-private6.json" v6; then pass "拒绝协议错误及非法完整/脱敏 IP"; else fail "IP 校验" "接受错误地址"; fi
-if media_is_blocked '未解锁' && media_is_blocked 'Not Unlocked' && ! media_is_blocked 'DNS解锁' && ! media_is_blocked '受约束' && ! media_is_blocked 'Limited'; then pass "否定解锁状态优先于成功关键词"; else fail "解锁校验" "否定状态被误判"; fi
+if media_is_blocked '未解锁' && media_is_blocked 'Not Unlocked' && ! media_is_blocked 'DNS解锁' && ! media_is_blocked '受约束' && ! media_is_blocked 'Limited' && ! media_is_blocked '需验证' && ! media_is_blocked 'CAPTCHA' && ! media_is_blocked '只读' && ! media_is_blocked 'RdOnly' && ! media_is_blocked '无IPv6' && ! media_is_blocked 'No IPv6'; then pass "否定解锁状态优先于成功关键词"; else fail "解锁校验" "否定状态被误判"; fi
 if (
     eval "$(sed -n '/^clean_region_str()/,/^}/p' "$REPO_ROOT/ipqa.sh")"
     eval "$(sed -n '/^add_alert()/,/^}/p' "$REPO_ROOT/ipqa.sh")"
@@ -865,7 +865,22 @@ if (
     printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Reddit":{"Status":"Limited","Region":"US","Type":"Native"}}}' > "$REDDIT_DIR/2026-12-11_060000.json"
     compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-11_060000.json" "IPv4"
     grep -q '|CRITICAL|Reddit 解锁状态发生降级: \[Yes\] 变为 \[Limited\]|IPv4' "$ALERT_LOG"
-); then pass "Reddit 受约束/Limited 降级与恢复告警判定正确"; else fail "Reddit 受约束告警" "未能按受限状态触发降级告警"; fi
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Claude":{"Status":"Yes","Region":"US","Type":"Native"},"Wikipedia":{"Status":"Yes","Region":"US","Type":"Native"},"Grok":{"Status":"Yes","Region":"US","Type":"Native"}}}' > "$REDDIT_DIR/2026-12-12_040000.json"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"Claude":{"Status":"CAPTCHA","Region":"US","Type":"Native"},"Wikipedia":{"Status":"RdOnly","Region":"US","Type":"Native"},"Grok":{"Status":"No IPv6","Region":"","Type":""}}}' > "$REDDIT_DIR/2026-12-12_050000.json"
+    compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-12_050000.json" "IPv6"
+    grep -q '|CRITICAL|Claude 解锁状态发生降级: \[Yes\] 变为 \[CAPTCHA\]|IPv6' "$ALERT_LOG"
+    grep -q '|CRITICAL|Wikipedia 解锁状态发生降级: \[Yes\] 变为 \[RdOnly\]|IPv6' "$ALERT_LOG"
+    grep -q '|INFO|Grok 解锁状态变化: \[Yes\] 变为 \[No IPv6\]|IPv6' "$ALERT_LOG"
+    ! grep -qE '\|(CRITICAL|WARNING)\|Grok ' "$ALERT_LOG"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"HBOMax":{"Status":"解锁","Region":"US","Type":"原生"},"iQiyi":{"Status":"解锁","Region":"TW","Type":"原生"},"Gemini":{"Status":"解锁","Region":"US","Type":"原生"},"MetaAI":{"Status":"解锁","Region":"US","Type":"原生"}}}' > "$REDDIT_DIR/2026-12-13_040000.json"
+    printf '{"Head":{"IP":"192.0.2.1"},"Media":{"HBOMax":{"Status":"无IPv6","Region":"","Type":""},"iQiyi":{"Status":"需验证","Region":"TW","Type":"原生"},"Gemini":{"Status":"只读","Region":"US","Type":"原生"},"MetaAI":{"Status":"屏蔽","Region":"","Type":""}}}' > "$REDDIT_DIR/2026-12-13_050000.json"
+    compare_and_alert "$REDDIT_DIR" "$REDDIT_DIR/2026-12-13_050000.json" "IPv6"
+    grep -q '|INFO|HBOMax 解锁状态变化: \[解锁\] 变为 \[无IPv6\]|IPv6' "$ALERT_LOG"
+    ! grep -qE '\|(CRITICAL|WARNING)\|HBOMax ' "$ALERT_LOG"
+    grep -q '|CRITICAL|iQiyi 解锁状态发生降级: \[解锁\] 变为 \[需验证\]|IPv6' "$ALERT_LOG"
+    grep -q '|CRITICAL|Gemini 解锁状态发生降级: \[解锁\] 变为 \[只读\]|IPv6' "$ALERT_LOG"
+    grep -q '|CRITICAL|MetaAI 解锁状态发生降级: \[解锁\] 变为 \[屏蔽\]|IPv6' "$ALERT_LOG"
+); then pass "流媒体/AI/Web 扩展与 受约束/需验证/只读/无IPv6 告警判定正确"; else fail "解锁告警回归" "未能按新状态枚举或新服务触发预期告警"; fi
 V4_DIR="$TEST_ENV_DIR/latest/v4"
 V6_DIR="$TEST_ENV_DIR/latest/v6"
 mkdir -p "$V4_DIR" "$V6_DIR"

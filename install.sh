@@ -365,8 +365,8 @@ patch_ip_script() {
     # 1. 修复上游 ip.sh 中 Youtube 地区硬编码内嵌 Font_Red/Font_Green 导致 JSON 存储 1mCN2m 等 ANSI 残渣的 bug
     sed -i 's/youtube\[uregion\]="  \$Font_Red\[CN\]\$Font_Green   "/youtube[uregion]="  [CN]   "/g' "$target" 2>/dev/null || true
 
-    # 2. 与运行时保持一致，避免首次安装缓存遗漏 IPQS 修复。
-    sed -i 's/${ipapi\[ipqs\]:-null}/${ipqs[score]:-null}/g' "$target" 2>/dev/null || true
+    # 2. 与运行时保持一致，避免首次安装缓存遗漏 IPQS 修复 (v2026-12-25 已移除 db_ipqs，保留旧缓存兼容)。
+    sed -i 's/${ipapi\[ipqs\]:-null}/${ipqs[score]:-null}/g; s/${ipqs\[ipqs\]:-null}/${ipqs[score]:-null}/g' "$target" 2>/dev/null || true
 
     # 3. /self 返回连接出口的资料，不能用 -6 将其当作 IPv6 查询。
     # 同时迁移旧缓存的 /$IP 与强制协议族补丁，并记录失败阶段（不增加请求）。

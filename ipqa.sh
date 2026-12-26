@@ -505,8 +505,8 @@ patch_ip_script() {
     # 1. 修复上游 ip.sh 中 Youtube 地区硬编码内嵌 Font_Red/Font_Green 导致 JSON 存储 1mCN2m 等 ANSI 残渣的 bug
     sed -i 's/youtube\[uregion\]="  \$Font_Red\[CN\]\$Font_Green   "/youtube[uregion]="  [CN]   "/g' "$target" 2>/dev/null || true
 
-    # 2. 修复上游 IPQS JSON 序列化读取错误数组，导致有效分数被写成 null
-    sed -i 's/${ipapi\[ipqs\]:-null}/${ipqs[score]:-null}/g' "$target" 2>/dev/null || true
+    # 2. 修复旧版上游 IPQS JSON 序列化读取错误数组 (v2026-12-25 已移除 db_ipqs，保留旧缓存兼容)
+    sed -i 's/${ipapi\[ipqs\]:-null}/${ipqs[score]:-null}/g; s/${ipqs\[ipqs\]:-null}/${ipqs[score]:-null}/g' "$target" 2>/dev/null || true
 
     # 3. /self 返回连接出口的资料，不能用 -6 将其当作 IPv6 查询。
     # 同时迁移旧缓存的 /$IP 与强制协议族补丁，并记录失败阶段（不增加请求）。
@@ -916,6 +916,7 @@ validate_ipqa_report() {
 
 media_is_blocked() {
     local status="${1,,}"
+    [[ "$status" =~ (无[[:space:]]*ipv6|no[[:space:]]*ipv6|captcha|需验证|只读|rdonly) ]] && return 1
     [[ "$status" =~ (未解锁|不解锁|失败|屏蔽|不支持|无法|not[[:space:]]+(unlocked|supported|available)|^no($|[[:space:]])|blocked|failed|unsupported|中国|china|禁会员|noprem) ]]
 }
 
@@ -1227,8 +1228,8 @@ compare_and_alert() {
         fi
     fi
 
-    # 2. 对比流媒体解锁状态 (M-17: 涵盖所有解锁到受限/仅网页/机房等降级场景)
-    local all_media=("TikTok" "DisneyPlus" "Netflix" "Youtube" "AmazonPrimeVideo" "Reddit" "ChatGPT")
+    # 2. 对比流媒体解锁状态 (M-17: 涵盖所有解锁到受限/仅网页/机房/需验证/只读等降级场景，无IPv6不误报降级)
+    local all_media=("TikTok" "DisneyPlus" "Netflix" "Youtube" "AmazonPrimeVideo" "HBOMax" "iQiyi" "ChatGPT" "Claude" "Gemini" "MetaAI" "Grok" "Reddit" "Wikipedia")
     for svc in "${all_media[@]}"; do
         local old_status new_status
         old_status=$(jq -r ".Media.$svc.Status // empty" "$prev_file")
@@ -1237,10 +1238,12 @@ compare_and_alert() {
             local svc_disp="$svc"
             [[ "$svc" == "AmazonPrimeVideo" ]] && svc_disp="AmazonPV"
             [[ "$svc" == "DisneyPlus" ]] && svc_disp="Disney+"
-            if media_is_blocked "$new_status" ||
-               [[ "$new_status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) || ( "$old_status" =~ (解锁|Yes|Native) && "$new_status" =~ (仅自制|NF\.Only|仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ) ]]; then
+            if [[ "$new_status" =~ (无[[:space:]]*[Ii][Pp][Vv]6|[Nn][Oo][[:space:]]*[Ii][Pp][Vv]6) ]]; then
+                add_alert "INFO" "$svc_disp 解锁状态变化: [$old_status] 变为 [$new_status]" "$ip_ver"
+            elif media_is_blocked "$new_status" ||
+               [[ "$new_status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) || ( "$old_status" =~ (解锁|Yes|Native) && "$new_status" =~ (仅自制|NF\.Only|仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited|需验证|CAPTCHA|只读|RdOnly) ) ]]; then
                 add_alert "CRITICAL" "$svc_disp 解锁状态发生降级: [$old_status] 变为 [$new_status]" "$ip_ver"
-            elif [[ "$old_status" =~ (仅自制|NF\.Only) && "$new_status" =~ (仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ]]; then
+            elif [[ "$old_status" =~ (仅自制|NF\.Only) && "$new_status" =~ (仅网页|WebOnly|仅APP|APPOnly|机房|IDC|待支持|Pending|受约束|Limited|需验证|CAPTCHA|只读|RdOnly) ]]; then
                 add_alert "WARNING" "$svc_disp 解锁状态发生降级: [$old_status] 变为 [$new_status]" "$ip_ver"
             elif [[ "$new_status" =~ (解锁|Yes|Native) ]]; then
                 add_alert "INFO" "$svc_disp 解锁状态改善: [$old_status] 提升为 [$new_status]" "$ip_ver"
@@ -2141,7 +2144,7 @@ show_risk_score() {
     echo -e "${C_GRAY}  - Scamalytics: 0-19 低 | 20-59 中 | 60-89 高 | 90+ 极高${C_RESET}"
     echo -e "${C_GRAY}  - IP2Location: 0-32 低 | 33-65 中 | 66+ 高${C_RESET}"
     echo -e "${C_GRAY}  - AbuseIPDB:   0-24 低 | 25-74 高 | 75+ 建议封禁${C_RESET}"
-    echo -e "${C_GRAY}  - IPQS:        0-74 低 | 75-84 可疑 | 85-89 存在风险 | 90+ 高风险${C_RESET}"
+    echo -e "${C_GRAY}  - IPQS (历史): 0-74 低 | 75-84 可疑 | 85-89 存在风险 | 90+ 高风险${C_RESET}"
     echo -e "${C_GRAY}  - ipapi:       <0.85% 低风险 | 0.85%~3.00% 较高风险 | 3.00%+ 高风险${C_RESET}"
     echo -e "${C_GRAY}  - DB-IP:       0 低 | 50 中 | 100 高${C_RESET}\n"
     read -r -p "按回车键返回主菜单..."
@@ -2343,8 +2346,8 @@ render_media_unlock_table() {
     echo -ne "  "
     draw_divider "$div_len"
 
-    local services=("TikTok" "DisneyPlus" "Netflix" "Youtube" "AmazonPrimeVideo" "Reddit" "ChatGPT")
-    local display_names=("TikTok" "Disney+" "Netflix" "YouTube" "AmazonPV" "Reddit" "ChatGPT")
+    local services=("TikTok" "DisneyPlus" "Netflix" "Youtube" "AmazonPrimeVideo" "HBOMax" "iQiyi" "ChatGPT" "Claude" "Gemini" "MetaAI" "Grok" "Reddit" "Wikipedia")
+    local display_names=("TikTok" "Disney+" "Netflix" "YouTube" "AmazonPV" "HBOMax" "iQiyi" "ChatGPT" "Claude" "Gemini" "MetaAI" "Grok" "Reddit" "Wikipedia")
 
     for idx in "${!services[@]}"; do
         local svc="${services[$idx]}"
@@ -2357,7 +2360,9 @@ render_media_unlock_table() {
             local mtype
             mtype=$(jq -r ".Media.$svc.Type // \"\"" "$f")
 
-            if media_is_blocked "$status"; then
+            if [[ "$status" =~ (无[[:space:]]*[Ii][Pp][Vv]6|[Nn][Oo][[:space:]]*[Ii][Pp][Vv]6) ]]; then
+                printf "  %b   " "$SYM_DOT_GRAY"
+            elif media_is_blocked "$status"; then
                 printf "  %b   " "$SYM_DOT_RED"
             elif [[ "$status" =~ (解锁|Yes|Native) ]]; then
                 if [[ "$mtype" =~ (DNS|ViaDNS|Proxy|代理解锁) ]]; then
@@ -2365,7 +2370,7 @@ render_media_unlock_table() {
                 else
                     printf "  %b   " "$SYM_DOT_GREEN"
                 fi
-            elif [[ "$status" =~ (仅自制|Originals|NF\.Only|仅网页|仅APP|WebOnly|APPOnly|机房|IDC|待支持|Pending|受约束|Limited) ]]; then
+            elif [[ "$status" =~ (仅自制|Originals|NF\.Only|仅网页|仅APP|WebOnly|APPOnly|机房|IDC|待支持|Pending|受约束|Limited|需验证|CAPTCHA|只读|RdOnly) ]]; then
                 printf "  %b   " "$SYM_DOT_YELLOW"
             elif [[ "$status" =~ (失败|屏蔽|No|Blocked|Block|Failed|中国|China|禁会员|NoPrem) ]]; then
                 printf "  %b   " "$SYM_DOT_RED"
@@ -2846,8 +2851,15 @@ render_single_archive_card() {
             ["DisneyPlus", "Disney+", ($m.DisneyPlus.Status // "未知"), ($m.DisneyPlus.Region // ""), ($m.DisneyPlus.Type // "")],
             ["TikTok", "TikTok", ($m.TikTok.Status // "未知"), ($m.TikTok.Region // ""), ($m.TikTok.Type // "")],
             ["AmazonPrimeVideo", "AmazonPV", ($m.AmazonPrimeVideo.Status // $m.AmazonPV.Status // "未知"), ($m.AmazonPrimeVideo.Region // $m.AmazonPV.Region // ""), ($m.AmazonPrimeVideo.Type // $m.AmazonPV.Type // "")],
+            ["HBOMax", "HBOMax", ($m.HBOMax.Status // "未知"), ($m.HBOMax.Region // ""), ($m.HBOMax.Type // "")],
+            ["iQiyi", "iQiyi", ($m.iQiyi.Status // "未知"), ($m.iQiyi.Region // ""), ($m.iQiyi.Type // "")],
             ["ChatGPT", "ChatGPT", ($m.ChatGPT.Status // "未知"), ($m.ChatGPT.Region // ""), ($m.ChatGPT.Type // "")],
-            ["Reddit", "Reddit", ($m.Reddit.Status // "未知"), ($m.Reddit.Region // ""), ($m.Reddit.Type // "")]
+            ["Claude", "Claude", ($m.Claude.Status // "未知"), ($m.Claude.Region // ""), ($m.Claude.Type // "")],
+            ["Gemini", "Gemini", ($m.Gemini.Status // "未知"), ($m.Gemini.Region // ""), ($m.Gemini.Type // "")],
+            ["MetaAI", "MetaAI", ($m.MetaAI.Status // "未知"), ($m.MetaAI.Region // ""), ($m.MetaAI.Type // "")],
+            ["Grok", "Grok", ($m.Grok.Status // "未知"), ($m.Grok.Region // ""), ($m.Grok.Type // "")],
+            ["Reddit", "Reddit", ($m.Reddit.Status // "未知"), ($m.Reddit.Region // ""), ($m.Reddit.Type // "")],
+            ["Wikipedia", "Wikipedia", ($m.Wikipedia.Status // "未知"), ($m.Wikipedia.Region // ""), ($m.Wikipedia.Type // "")]
         ] | .[] | join("\u001f")
     ' "$f" 2>/dev/null)
 
@@ -2898,6 +2910,14 @@ render_single_archive_card() {
                 st_badge="${C_YELLOW}⚠️ 受约束${C_RESET}"
             fi
             [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
+        elif [[ "$st" =~ (需验证|CAPTCHA) ]]; then
+            st_badge="${C_YELLOW}⚠️ 需验证${C_RESET}"
+            [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
+        elif [[ "$st" =~ (只读|RdOnly) ]]; then
+            st_badge="${C_YELLOW}⚠️ 只读${C_RESET}"
+            [[ -n "$reg" ]] && st_badge+=" ${C_CYAN}[$reg]${C_RESET}"
+        elif [[ "$st" =~ (无[[:space:]]*[Ii][Pp][Vv]6|[Nn][Oo][[:space:]]*[Ii][Pp][Vv]6) ]]; then
+            st_badge="${C_GRAY}○ 无IPv6${C_RESET}"
         elif [[ "$st" =~ (失败|屏蔽|No|Blocked|Block|Failed) ]]; then
             st_badge="${C_RED}✗ 屏蔽/失败${C_RESET}"
         elif [[ "$st" =~ (中国|China) ]]; then
